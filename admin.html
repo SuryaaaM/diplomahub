@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DiplomaHub Admin</title>
+<style>
+:root{--card:#101024;--line:#26264a;--neon:#00f0ff;--pink:#ff2bd6;--txt:#e8e8ff;--mut:#8a8ab0}
+*{box-sizing:border-box}
+body{margin:0;background:#07070f;color:var(--txt);font-family:system-ui,sans-serif;padding:16px}
+.wrap{max-width:720px;margin:0 auto}
+h1{color:var(--neon);text-shadow:0 0 14px var(--neon);margin:10px 0 20px}
+h2{color:var(--pink);font-size:18px;margin:0 0 12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+input,select{background:#0a0a1c;border:1px solid var(--line);color:var(--txt);padding:11px;border-radius:10px;font-size:16px;width:100%;margin-bottom:10px}
+button{background:var(--neon);color:#000;border:0;padding:12px 18px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer}
+button.del{background:var(--pink);color:#fff;padding:5px 10px;font-size:13px}
+button.out{background:transparent;color:var(--mut);border:1px solid var(--line)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.msg{color:var(--neon);margin-top:8px;font-size:14px;min-height:18px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.item small{color:var(--mut)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>DiplomaHub Admin</h1>
+
+<div id="login" class="box">
+  <h2>Login</h2>
+  <input id="email" type="email" placeholder="Admin email">
+  <input id="pass" type="password" placeholder="Password">
+  <button onclick="login()">Login</button>
+  <div class="msg" id="lmsg"></div>
+</div>
+
+<div id="panel" class="hide">
+  <div class="box">
+    <h2>1. Add subject</h2>
+    <input id="code" placeholder="Subject code (e.g. 20CS31T)">
+    <input id="name" placeholder="Subject name">
+    <div class="row">
+      <input id="branch" placeholder="Branch (e.g. Computer Science)">
+      <select id="sem"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+    </div>
+    <button onclick="addSubject()">Add subject</button>
+    <div class="msg" id="smsg"></div>
+  </div>
+
+  <div class="box">
+    <h2>2. Upload files</h2>
+    <select id="subj"></select>
+    <select id="type">
+      <option value="notes">Notes</option>
+      <option value="papers">Question Papers</option>
+      <option value="syllabus">Syllabus</option>
+    </select>
+    <input id="title" placeholder="Title (optional, e.g. Unit 1 Notes). Blank = file name">
+    <input id="files" type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png">
+    <button onclick="upload()">Upload</button>
+    <div class="msg" id="umsg"></div>
+  </div>
+
+  <div class="box">
+    <h2>3. Manage</h2>
+    <div id="manage"></div>
+  </div>
+  <button class="out" onclick="logout()">Logout</button>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function init(){
+  const {data} = await db.auth.getSession();
+  show(!!data.session);
+}
+function show(on){
+  $("login").classList.toggle("hide", on);
+  $("panel").classList.toggle("hide", !on);
+  if(on) refresh();
+}
+async function login(){
+  const {error} = await db.auth.signInWithPassword({email:$("email").value.trim(), password:$("pass").value});
+  if(error){ $("lmsg").textContent = error.message; return; }
+  show(true);
+}
+async function logout(){ await db.auth.signOut(); show(false); }
+
+async function refresh(){
+  const {data} = await db.from("subjects").select("*, materials(*)").order("sem").order("name");
+  $("subj").innerHTML = data.map(s => `<option value="${s.id}">${esc(s.code)} – ${esc(s.name)}</option>`).join("");
+  $("manage").innerHTML = data.map(s => `
+    <div class="item"><div><b>${esc(s.code)}</b> ${esc(s.name)}<br><small>Sem ${s.sem} • ${esc(s.branch)}</small></div>
+    <button class="del" onclick="delSubject(${s.id})">Delete</button></div>` +
+    s.materials.map(m => `
+    <div class="item" style="padding-left:16px"><div>${esc(m.type)}: ${esc(m.title)}</div>
+    <button class="del" onclick="delFile(${m.id}, '${esc(m.file_path || "")}')">X</button></div>`).join("")
+  ).join("") || "<small>No subjects yet.</small>";
+}
+
+async function addSubject(){
+  const row = {code:$("code").value.trim(), name:$("name").value.trim(), branch:$("branch").value.trim(), sem:+$("sem").value};
+  if(!row.code || !row.name || !row.branch){ $("smsg").textContent = "Fill all fields"; return; }
+  const {error} = await db.from("subjects").insert(row);
+  $("smsg").textContent = error ? error.message : "Subject added ✔";
+  if(!error){ $("code").value = $("name").value = ""; refresh(); }
+}
+
+async function upload(){
+  const files = [...$("files").files], sid = $("subj").value;
+  if(!files.length || !sid){ $("umsg").textContent = "Choose subject and file(s)"; return; }
+  let ok = 0;
+  for(const f of files){
+    $("umsg").textContent = `Uploading ${f.name}…`;
+    const path = `${sid}/${Date.now()}-${f.name.replace(/[^\w.\-]/g, "_")}`;
+    const up = await db.storage.from("materials").upload(path, f);
+    if(up.error){ $("umsg").textContent = up.error.message; return; }
+    const url = db.storage.from("materials").getPublicUrl(path).data.publicUrl;
+    const title = (files.length === 1 && $("title").value.trim()) || f.name.replace(/\.[^.]+$/, "");
+    const ins = await db.from("materials").insert({subject_id:+sid, type:$("type").value, title, file_url:url, file_path:path});
+    if(ins.error){ $("umsg").textContent = ins.error.message; return; }
+    ok++;
+  }
+  $("umsg").textContent = `${ok} file(s) uploaded ✔`;
+  $("files").value = ""; $("title").value = ""; refresh();
+}
+
+async function delFile(id, path){
+  if(!confirm("Delete this file?")) return;
+  if(path) await db.storage.from("materials").remove([path]);
+  await db.from("materials").delete().eq("id", id);
+  refresh();
+}
+async function delSubject(id){
+  if(!confirm("Delete subject and all its files?")) return;
+  const {data} = await db.from("materials").select("file_path").eq("subject_id", id);
+  const paths = (data || []).map(m => m.file_path).filter(Boolean);
+  if(paths.length) await db.storage.from("materials").remove(paths);
+  await db.from("subjects").delete().eq("id", id);
+  refresh();
+}
+init();
+</script>
+</body>
+</html>

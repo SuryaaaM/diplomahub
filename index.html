@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiplomaHub – Notes, Question Papers & Subject Codes</title>
+<style>
+:root{--bg:#07070f;--card:#101024;--line:#26264a;--neon:#00f0ff;--pink:#ff2bd6;--txt:#e8e8ff;--mut:#8a8ab0}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 20% 0,#14103a,#07070f 60%);color:var(--txt);font-family:system-ui,sans-serif;min-height:100vh}
+header{padding:40px 16px 20px;text-align:center}
+h1{margin:0;font-size:clamp(28px,6vw,48px);color:var(--neon);text-shadow:0 0 18px var(--neon)}
+h1 span{color:var(--pink);text-shadow:0 0 18px var(--pink)}
+header p{color:var(--mut);margin:8px 0 0}
+.bar{max-width:1000px;margin:0 auto;padding:0 16px;display:grid;gap:10px;grid-template-columns:2fr 1fr 1fr}
+input,select{background:var(--card);border:1px solid var(--line);color:var(--txt);padding:12px;border-radius:10px;font-size:16px;width:100%}
+input:focus,select:focus{outline:none;border-color:var(--neon);box-shadow:0 0 10px #00f0ff55}
+main{max-width:1000px;margin:20px auto;padding:0 16px 60px;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;transition:.2s}
+.card:hover{border-color:var(--pink);box-shadow:0 0 18px #ff2bd633}
+.code{display:inline-block;font-family:monospace;color:var(--neon);border:1px solid var(--neon);border-radius:6px;padding:2px 8px;font-size:13px}
+.card h3{margin:10px 0 4px;font-size:18px}
+.meta{color:var(--mut);font-size:13px;margin-bottom:10px}
+.grp{font-size:12px;color:var(--pink);text-transform:uppercase;letter-spacing:1px;margin:10px 0 4px}
+.card a{display:block;text-decoration:none;color:var(--txt);background:#1a1a38;border:1px solid var(--line);padding:8px 10px;border-radius:8px;font-size:14px;margin-bottom:5px}
+.card a:hover{background:var(--pink);border-color:var(--pink)}
+.none{color:var(--mut);font-size:13px}
+.empty{grid-column:1/-1;text-align:center;color:var(--mut);padding:40px}
+footer{text-align:center;color:var(--mut);padding:20px;font-size:13px}
+@media(max-width:640px){.bar{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Diploma<span>Hub</span></h1>
+  <p>Notes • Question Papers • Subject Codes — all in one place</p>
+</header>
+<div class="bar">
+  <input id="q" placeholder="Search subject name or code…">
+  <select id="branch"></select>
+  <select id="sem"></select>
+</div>
+<main id="list"><div class="empty">Loading…</div></main>
+<footer>Made by Surya</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const TYPES = [["notes","📘 Notes"],["papers","📝 Question Papers"],["syllabus","📑 Syllabus"]];
+let SUBJECTS = [];
+
+async function load(){
+  const {data, error} = await db.from("subjects").select("*, materials(*)").order("sem").order("name");
+  if(error){ $("list").innerHTML = '<div class="empty">Could not load data. Check config.js</div>'; return; }
+  SUBJECTS = data;
+  const branches = [...new Set(data.map(s => s.branch))].sort();
+  const sems = [...new Set(data.map(s => s.sem))].sort((a,b) => a-b);
+  $("branch").innerHTML = '<option value="">All branches</option>' + branches.map(b => `<option>${esc(b)}</option>`).join("");
+  $("sem").innerHTML = '<option value="">All semesters</option>' + sems.map(s => `<option value="${s}">Semester ${s}</option>`).join("");
+  render();
+}
+
+function render(){
+  const q = $("q").value.toLowerCase().trim(), b = $("branch").value, s = $("sem").value;
+  const rows = SUBJECTS.filter(x =>
+    (!q || x.name.toLowerCase().includes(q) || x.code.toLowerCase().includes(q)) &&
+    (!b || x.branch === b) && (!s || String(x.sem) === s));
+  $("list").innerHTML = rows.length ? rows.map(x => `
+    <div class="card">
+      <span class="code">${esc(x.code)}</span>
+      <h3>${esc(x.name)}</h3>
+      <div class="meta">${esc(x.branch)} • Semester ${x.sem}</div>
+      ${TYPES.map(([t, label]) => {
+        const files = x.materials.filter(m => m.type === t);
+        return `<div class="grp">${label}</div>` + (files.length
+          ? files.map(m => `<a href="${esc(m.file_url)}" target="_blank" rel="noopener">${esc(m.title)}</a>`).join("")
+          : '<div class="none">Coming soon</div>');
+      }).join("")}
+    </div>`).join("") : '<div class="empty">No subjects found.</div>';
+}
+["q","branch","sem"].forEach(id => $(id).addEventListener("input", render));
+load();
+</script>
+</body>
+</html>
